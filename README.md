@@ -1,4 +1,4 @@
-# arm32 Runner for iOS / iPadOS
+# arm32 APK Runner for iOS / iPadOS
 
 ARM32 Android 바이너리를 네이티브 ARM64 iOS 앱 안에서 실행하기 위한 독립 호환 런타임이다. Android OS와 Linux 커널을 부팅하지 않는다.
 
