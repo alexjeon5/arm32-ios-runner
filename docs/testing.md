@@ -10,8 +10,8 @@ CI 가 만든 서명 없는 IPA 를 iPhone/iPad 에 설치해서 앱 셸이 어�
 
 ## 1. IPA 받기
 
-1. GitHub 저장소 → Actions → 가장 최근 `main` 의 `Runtime` 워크플로 run 을 연다 (초록 체크인지 확인).
-2. 아래 Artifacts 에서 `atlan-runtime-ios-unsigned` 를 받는다. zip 안에 `.ipa` 가 들어 있어.
+1. 공개 저장소에는 IPA 가 없어. main 빌드는 비공개 저장소 `atlan-ios-build` 로 넘어가 개인 파일이 들어간 뒤 그 저장소의 릴리스 `latest` 에 올라가.
+2. 거기서 `Atlan-iOS-<커밋>.ipa` 를 받는다. 공개 빌드 그대로가 필요하면 같은 저장소의 프리릴리스 `public-build` 의 `AtlanRuntime-unsigned.ipa` 야.
 3. iloader 로 서명하고 기기에 설치한다. 신뢰 설정(설정 → 일반 → VPN 및 기기 관리)이 필요할 수 있어.
 
 ## 2. 앱 패키지

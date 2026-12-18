@@ -13,7 +13,7 @@ namespace atlan::shell {
 // Where the launcher fetches the list: the file in this repository's main branch. A private repository cannot be
 // read this way without credentials; the list then needs a public location of its own.
 inline constexpr std::string_view verified_list_url =
-    "https://raw.githubusercontent.com/alexjeon5/atlan-ios/main/adapters/atlan/verified_versions.json";
+    "https://raw.githubusercontent.com/alexjeon5/arm32-ios-runner/main/adapters/atlan/verified_versions.json";
 
 struct VerifiedBuild {
     std::string name, version;  // as the app's own version file states them, e.g. "Atlan5", "8.2.35"

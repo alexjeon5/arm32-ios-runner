@@ -29,14 +29,14 @@ Linux ARM64에서 CPU 코어를 실행한 결과는 iOS 기기 검증을 대체�
 - 터치와 위치(CoreLocation)는 입력 큐를 거쳐 게스트 네이티브 메서드로 전달한다. 바인딩은 Documents의 `input.cfg`로 주입한다([입력 연결](input.md)). 이 파일이 없으면 앱은 실행되지만 터치와 위치가 게스트에 전달되지 않는다(로그 `input bindings missing`, `input: no binding for …`). 런처 설정의 개발자 탭에서 위치 고정을 켜면 CoreLocation 대신 지정한 좌표·진행 방향을 속도 0인 위치 값으로 1초마다 보낸다(로그 `location pinned …`). 내비게이션 실행 중에도 바로 바뀌며, 좌표 칸은 `위도, 경도` 외에 지도 앱이 복사하는 `37.5° N, 127.0° E` 형식도 받는다(`engine/shell/coordinate.hpp`). 첫 프레임들과 `pump` 뒤에는 중지될 때까지 프레임을 계속 그린다.
 - 네트워크: 게스트 소켓은 호스트 소켓으로, Java 쪽 HTTP 요청은 평문 소켓(http)과 NSURLSession(https)으로 처리하고, Network 프레임워크의 연결 상태를 게스트의 온라인 상태로 알린다. 연결과 요청은 Documents의 `net.log`에 남는다([네트워크](network.md)).
 
-CI는 `Release-iphoneos` 앱을 `Payload/`로 압축한 서명 없는 IPA(`atlan-runtime-ios-unsigned`)를 아티팩트로 올린다. 사이드로딩 도구(iloader 등)로 서명·설치한다.
+CI는 `Release-iphoneos` 앱을 `Payload/`로 압축한 서명 없는 IPA를 만들어 비공개 저장소로 넘긴다(아래 자동화). 공개 저장소에는 IPA가 남지 않는다. 사이드로딩 도구(iloader 등)로 서명·설치한다.
 
 공개 빌드에는 앱 아이콘과 앱별 파일(`native.sig`, `input.cfg`)이 없다. 원본 앱에서 나온 것이라 저장소 밖(`private/`)에 둔다. 앱은 두 파일을 앱 번들에서 먼저 찾고(앱과 함께 갱신되는 쪽), 번들에 없으면 Documents의 것을 쓴다. 그래서 개인용으로는 파일을 함께 넣은 IPA 하나를 만들 수 있다. 그런 IPA는 개인 사용 전용이고 공개 릴리스나 공개 아티팩트로 올리지 않는다.
 
 - 만들어진 IPA에 넣기(리눅스에서도 됨, 서명 전): `tools/inject_app_icon.py IN.ipa ICON --file private/native.sig --file private/input.cfg -o OUT.ipa`. ICON은 크기별 PNG 폴더나 정사각형 PNG 하나(Pillow 필요)이고, `-`를 주면 파일만 넣는다.
 - 빌드할 때 넣기(로컬 맥, 비공개 저장소의 CI): CMake에 `-DATLAN_IOS_APP_FILES=폴더`. 폴더의 `native.sig`, `input.cfg`와 아이콘 PNG 다섯 개(`inject_app_icon.py`의 `ICON_FILES` 이름, 다섯 개가 다 있을 때만)를 번들에 넣고 Info.plist에 아이콘 키를 더한다. 옵션이 없으면 지금의 공개 빌드와 같다.
 - 비공개 저장소로 옮기면 그 CI의 iOS 잡은 공개 `ci.yml`의 `ios-build`에 이 옵션(또는 위 스크립트 한 단계)만 더한 것이고, 파일은 저장소에 커밋해 두거나 secret에서 꺼낸다. 비공개 저장소의 macOS 러너는 사용량이 10배로 계산되므로 엔진 테스트 잡은 공개 저장소에 둔다.
-- 자동화: main의 `ios-build`는 서명 없는 IPA를 릴리스 `ipa-latest`의 자산으로도 올린다(설명에 커밋과 빌드 시각). 비공개 저장소 `atlan-ios-build`의 작업이 그것을 받아 파일을 넣고 자기 릴리스 `latest`에 올린다. 그 작업은 리눅스 러너에서 스크립트만 돌리고, `PRIVATE_REPO_TOKEN` secret이 있으면 main 빌드가 끝날 때 바로 깨운다. 러너를 쓸 수 없을 때(한도 소진 등)는 같은 스크립트를 서버가 주기적으로 돌려 메운다.
+- 자동화: 공개 저장소에는 IPA를 남기지 않는다(아티팩트·릴리스 없음). main의 `ios-build`는 서명 없는 IPA를 `PRIVATE_REPO_TOKEN` secret으로 비공개 저장소 `atlan-ios-build`의 프리릴리스 `public-build`에 바로 올리고(설명에 커밋과 빌드 시각) 그 저장소의 패키징 작업을 깨운다. 그 작업이 파일을 넣어 자기 릴리스 `latest`에 올린다. 작업 브랜치를 수동 실행하면 IPA는 같은 저장소의 `public-test-builds`에 `AtlanRuntime-unsigned-<커밋>.ipa`로 올라간다(최신 6개). PR 실행은 빌드만 한다. 패키징 작업은 리눅스 러너에서 스크립트만 돌린다. 러너를 쓸 수 없을 때(한도 소진 등)는 같은 스크립트를 서버가 주기적으로 돌려 메운다.
 - 지도 데이터와 앱 패키지(`ATLAN` 폴더)는 어느 경우에도 IPA에 넣지 않는다.
 
 번들 ID는 `com.hanggok.atlan`, 홈 화면 이름은 "Atlan"이다(`platform/ios/CMakeLists.txt`). 2026-11-26 전 빌드는 `org.example.atlan-runtime`이었다. 번들 ID가 바뀌면 다른 앱으로 설치되므로 Documents가 새로 비어 있다. ATLAN 폴더와 `native.sig`, `input.cfg`를 새 앱의 Documents(파일 앱의 나의 iPhone › Atlan)에 다시 넣는다.

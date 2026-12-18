@@ -27,8 +27,6 @@ jobs:
         run: if [ -x build/metal-render-tests ]; then ./build/metal-render-tests; fi
   ios-build:
     runs-on: macos-26
-    permissions:
-      contents: write  # the main build's IPA also goes to the release `ipa-latest`
     steps:
       - uses: actions/checkout@v4
       - run: >-
@@ -48,36 +46,36 @@ jobs:
           (cd out/ipa && zip -qry ../AtlanRuntime-unsigned.ipa Payload)
           unzip -l out/AtlanRuntime-unsigned.ipa | grep -c 'Payload/AtlanRuntime.app/AtlanRuntime$'
           if unzip -l out/AtlanRuntime-unsigned.ipa | grep -Ei '\.(so|apk|dat)$'; then exit 1; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: atlan-runtime-ios-unsigned
-          path: out/AtlanRuntime-unsigned.ipa
-          if-no-files-found: error
-      # The main build is also kept as a release asset: an artifact needs a login to download and expires, and the
-      # packaging job of the private repository (which adds the user's own files) fetches it from here.
-      - name: Publish the unsigned IPA of main
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notes="commit: ${GITHUB_SHA}
-          built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          gh release view ipa-latest >/dev/null 2>&1 || gh release create ipa-latest --prerelease --title "Unsigned IPA of the latest main build" --notes "$notes" --target "$GITHUB_SHA"
-          gh release upload ipa-latest out/AtlanRuntime-unsigned.ipa --clobber
-          gh release edit ipa-latest --notes "$notes"
-      - name: Wake the private packaging job (only with the PRIVATE_REPO_TOKEN secret)
-        if: github.ref == 'refs/heads/main'
+      # No IPA stays in this public repository (no artifact, no release): a main build or a manual run of a work
+      # branch hands it straight to the private packaging repository, which adds the user's own files. A pull
+      # request only builds.
+      - name: Hand the unsigned IPA to the private repository (needs the PRIVATE_REPO_TOKEN secret)
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE: ${{ github.repository_owner }}/atlan-ios-build
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "no token: the private repository packages on its own schedule"; exit 0; fi
-          gh api repos/${{ github.repository_owner }}/atlan-ios-build/dispatches -f event_type=public-ipa -f "client_payload[commit]=${GITHUB_SHA}" || echo "wake-up failed; the private repository's fallback will package"
+          if [ -z "$GH_TOKEN" ]; then echo "PRIVATE_REPO_TOKEN is missing: the IPA cannot be handed over" >&2; exit 1; fi
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            # `public-build` holds the newest main build; its notes name the commit the packaging job builds from.
+            notes="commit: ${GITHUB_SHA}
+          built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            gh release view public-build -R "$PRIVATE" >/dev/null 2>&1 || gh release create public-build -R "$PRIVATE" --prerelease --latest=false --title "Unsigned build of the public main" --notes "$notes" || gh release view public-build -R "$PRIVATE" >/dev/null
+            gh release upload public-build out/AtlanRuntime-unsigned.ipa -R "$PRIVATE" --clobber
+            gh release edit public-build -R "$PRIVATE" --notes "$notes"
+            gh api "repos/$PRIVATE/dispatches" -f event_type=public-ipa -f "client_payload[commit]=${GITHUB_SHA}" || echo "wake-up failed; the private repository's fallback will package"
+          else
+            # Manual runs of work branches, kept for packaging test builds by hand: the newest 6.
+            tag=public-test-builds
+            gh release view "$tag" -R "$PRIVATE" >/dev/null 2>&1 || gh release create "$tag" -R "$PRIVATE" --prerelease --latest=false --title "Unsigned builds of public work branches" --notes "AtlanRuntime-unsigned-<commit>.ipa, newest 6 kept" || gh release view "$tag" -R "$PRIVATE" >/dev/null
+            cp out/AtlanRuntime-unsigned.ipa "AtlanRuntime-unsigned-${GITHUB_SHA}.ipa"
+            gh release upload "$tag" "AtlanRuntime-unsigned-${GITHUB_SHA}.ipa" -R "$PRIVATE" --clobber
+            for old in $(gh api "repos/$PRIVATE/releases/tags/$tag" --jq '.assets | sort_by(.created_at) | reverse | .[6:][] | .name'); do gh release delete-asset "$tag" "$old" -R "$PRIVATE" -y; done
+          fi
   android-build:
-    # Compiles the arm64-v8a APK of the Android host (no app data or local files go in). The main build's APK is
-    # also an asset of the release `ipa-latest`, where the private packaging job fetches it.
+    # Compiles the arm64-v8a APK of the Android host (no app data or local files go in). The main build's APK goes
+    # to the private repository's release `public-build`, next to the IPA; nothing stays here.
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - run: adapters/atlan/android/build.sh --out build-android
@@ -85,15 +83,17 @@ jobs:
           apk=build-android/atlan.runtime-arm64-v8a.apk
           unzip -Z1 "$apk" | grep -qx 'lib/arm64-v8a/libatlanhost.so'
           if unzip -Z1 "$apk" | grep -E '^lib/(armeabi|x86)|\.(apk|dat|so)$' | grep -vx 'lib/arm64-v8a/libatlanhost.so'; then exit 1; fi
-      - name: Publish the APK of main (debug-signed, no local files)
+      - name: Hand the APK of main to the private repository (debug-signed, no local files)
         if: github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE: ${{ github.repository_owner }}/atlan-ios-build
         run: |
-          gh release view ipa-latest >/dev/null 2>&1 || gh release create ipa-latest --prerelease --title "Unsigned IPA of the latest main build" --notes "commit: ${GITHUB_SHA}" --target "$GITHUB_SHA"
+          if [ -z "$GH_TOKEN" ]; then echo "PRIVATE_REPO_TOKEN is missing: the APK cannot be handed over" >&2; exit 1; fi
+          gh release view public-build -R "$PRIVATE" >/dev/null 2>&1 || gh release create public-build -R "$PRIVATE" --prerelease --latest=false --title "Unsigned build of the public main" --notes "commit: ${GITHUB_SHA}" || gh release view public-build -R "$PRIVATE" >/dev/null
           cp build-android/atlan.runtime-arm64-v8a.apk "atlan.runtime-arm64-v8a-${GITHUB_SHA}.apk"
-          for old in $(gh release view ipa-latest --json assets --jq '.assets[].name' | grep '^atlan.runtime-arm64-v8a-.*\.apk$' || true); do gh release delete-asset ipa-latest "$old" -y; done
-          gh release upload ipa-latest "atlan.runtime-arm64-v8a-${GITHUB_SHA}.apk" --clobber
+          for old in $(gh release view public-build -R "$PRIVATE" --json assets --jq '.assets[].name' | grep '^atlan.runtime-arm64-v8a-.*\.apk$' || true); do gh release delete-asset public-build "$old" -R "$PRIVATE" -y; done
+          gh release upload public-build "atlan.runtime-arm64-v8a-${GITHUB_SHA}.apk" -R "$PRIVATE" --clobber
   macos-universal:
     # Not needed for the iOS IPA; only on a manual run, so a push does not hold a macOS runner for it.
     if: github.event_name == 'workflow_dispatch'

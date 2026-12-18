@@ -45,7 +45,7 @@
 
 ## IPA 패키징 (M7)
 
-- CI는 서명 없는 앱을 `xcodebuild archive`(`CODE_SIGNING_ALLOWED=NO`)로 만들고 `Payload/*.app`을 zip한 `.ipa`를 아티팩트로 올린다. 서명 자격과 프로비저닝은 CI에 두지 않는다.
+- CI는 서명 없는 앱을 `xcodebuild archive`(`CODE_SIGNING_ALLOWED=NO`)로 만들고 `Payload/*.app`을 zip한 `.ipa`를 비공개 저장소로 넘긴다(공개 저장소에는 남기지 않는다). 서명 자격과 프로비저닝은 CI에 두지 않는다.
 - 설치용 서명은 사용자 개발팀 인증서로 로컬에서 하거나 사이드로딩 도구로 한다. 개인 서명 설정은 저장소에 넣지 않는다.
 - 앱 고유 라이브러리와 에셋은 IPA 아티팩트에 포함하지 않는다. 사용자가 로컬에서 앱 샌드박스 영역에 주입하는 방식으로 한다.
 - JIT entitlement는 요구하지 않는다. 검증 기준: 서명 후 실기기 설치·실행, 게스트 초기화 완주 로그.
