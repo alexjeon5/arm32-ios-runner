@@ -145,13 +145,13 @@ std::string fingerprint(const AtlanDataStatus& s) {
 
 - (void)tapped {
     AppUpdateStore* store = AppUpdateStore.shared;
-    if (store.check == AppUpdateCheckAvailable && store.release) _show();
+    if (store.check == AppUpdateCheckAvailable && store.newer) _show();
     else [store checkNow];
 }
 
 - (void)refresh {
     AppUpdateStore* store = AppUpdateStore.shared;
-    const atlan::shell::AppRelease* release = store.release;
+    const atlan::shell::AppRelease* release = store.newer;
     const BOOL available = store.check == AppUpdateCheckAvailable && release;
     switch (store.check) {
     case AppUpdateCheckRunning: _detail.text = text::update_checking; break;
@@ -572,7 +572,7 @@ std::string fingerprint(const AtlanDataStatus& s) {
     const auto& m = LauncherMetrics::current();
     __weak LauncherViewController* weakSelf = self;
     AppUpdateStore* store = AppUpdateStore.shared;
-    const atlan::shell::AppRelease release = *store.release;
+    const atlan::shell::AppRelease release = *store.newer;
     NSString* day = releaseDay(release);
     NSString* size = ns(atlan::shell::display_size(release.bytes));
     const BOOL inside = store.insideLiveContainer;

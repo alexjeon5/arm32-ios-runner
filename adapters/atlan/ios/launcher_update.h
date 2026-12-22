@@ -14,7 +14,7 @@ typedef NS_ENUM(NSInteger, AppUpdateCheck) {
     AppUpdateCheckNone,       // not checked in this run
     AppUpdateCheckRunning,
     AppUpdateCheckCurrent,    // the running build is the newest
-    AppUpdateCheckAvailable,  // `release` is newer
+    AppUpdateCheckAvailable,  // `newer` is set
     AppUpdateCheckNoInfo,     // the address has no release document
     AppUpdateCheckFailed,
 };
@@ -24,7 +24,7 @@ typedef NS_ENUM(NSInteger, AppUpdateCheck) {
 @property(nonatomic, readonly) BOOL enabled;
 @property(nonatomic, readonly) AppUpdateCheck check;
 // The release that is newer than the running build, or nullptr.
-@property(nonatomic, readonly) const atlan::shell::AppRelease* release;
+@property(nonatomic, readonly) const atlan::shell::AppRelease* newer;
 // There is a newer release and the user has not put it off within the last day: the launcher shows the notice.
 @property(nonatomic, readonly) BOOL offered;
 // The app runs inside LiveContainer, which can install the release itself.

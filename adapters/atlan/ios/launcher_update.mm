@@ -65,7 +65,7 @@ std::optional<atlan::shell::AppRelease> parse(NSData* data) {
 
 - (BOOL)enabled { return !_base.empty(); }
 
-- (const atlan::shell::AppRelease*)release { return _release ? &*_release : nullptr; }
+- (const atlan::shell::AppRelease*)newer { return _release ? &*_release : nullptr; }
 
 - (BOOL)insideLiveContainer { return std::getenv("LC_HOME_PATH") != nullptr; }
 
