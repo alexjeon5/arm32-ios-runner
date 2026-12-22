@@ -253,17 +253,6 @@ std::string fingerprint(const AtlanDataStatus& s) {
         }
     }
     _top.constant = portrait ? 0 : 16;  // upright the status bar's safe area already leaves room
-    // TEMP layout debug (work branch only)
-    NSLog(@"WIDTHDEBUG view %@ safe %@ frame %@", NSStringFromCGRect(self.view.bounds),
-          NSStringFromUIEdgeInsets(self.view.safeAreaInsets), NSStringFromCGRect(_frame.frame));
-    for (NSLayoutConstraint* c in [_frame constraintsAffectingLayoutForAxis:UILayoutConstraintAxisHorizontal])
-        NSLog(@"WIDTHDEBUG frame %@", c);
-    for (UIView* v = _screen; v; v = ((UIStackView*)v).arrangedSubviews.firstObject) {
-        NSLog(@"WIDTHDEBUG view %@ %@", NSStringFromClass(v.class), NSStringFromCGRect(v.frame));
-        for (NSLayoutConstraint* c in [v constraintsAffectingLayoutForAxis:UILayoutConstraintAxisHorizontal])
-            if (c.priority > 250) NSLog(@"WIDTHDEBUG   %@", c);
-        if (![v isKindOfClass:UIStackView.class]) break;
-    }
     if (portrait != _shownPortrait) [self render];
 }
 
@@ -293,7 +282,10 @@ std::string fingerprint(const AtlanDataStatus& s) {
     if (m.container.width > 0) {
         NSLayoutConstraint* width = [_frame.widthAnchor constraintEqualToConstant:m.container.width];
         NSLayoutConstraint* height = [_frame.heightAnchor constraintEqualToConstant:m.container.height];
-        width.priority = height.priority = UILayoutPriorityDefaultHigh;
+        // The width wins over what the content would like (below the hard limits): a row of two text buttons gets
+        // a UIStackView width rule at 950 that would otherwise shrink the whole screen to twice the smaller button.
+        width.priority = UILayoutPriorityRequired - 1;
+        height.priority = UILayoutPriorityDefaultHigh;
         _boxWidth = width;
         _boxHeight = height;
         [NSLayoutConstraint activateConstraints:@[
@@ -310,7 +302,7 @@ std::string fingerprint(const AtlanDataStatus& s) {
         bottom.priority = UILayoutPriorityDefaultHigh;
         NSLayoutConstraint* leading = [_frame.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12];
         NSLayoutConstraint* trailing = [_frame.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12];
-        leading.priority = trailing.priority = UILayoutPriorityDefaultHigh;
+        leading.priority = trailing.priority = UILayoutPriorityRequired - 1;  // over the content's wishes, as on iPad
         [NSLayoutConstraint activateConstraints:@[
             _top = [_frame.topAnchor constraintEqualToAnchor:safe.topAnchor constant:16],
             [_frame.bottomAnchor constraintLessThanOrEqualToAnchor:view.bottomAnchor constant:-24],
