@@ -11,6 +11,8 @@
 // Turbo GPS (the car units' GPS screen, from the user's own copy of it): whether it can open, and opening it.
 - (BOOL)launcherHasTurboGPS:(LauncherViewController*)launcher;
 - (void)launcherWantsTurboGPS:(LauncherViewController*)launcher;
+// The update notice was answered with "later".
+- (void)launcherDidPostponeUpdate:(LauncherViewController*)launcher;
 @end
 
 // The app's own home screen: the first-run steps, the start screen and the settings. It checks the ATLAN folder in

@@ -19,5 +19,5 @@
   <key>UISupportedInterfaceOrientations~ipad</key>
   <array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>
   <key>UIRequiresFullScreen</key><true/>
-${ATLAN_IOS_ICON_PLIST}</dict>
+${ATLAN_IOS_BUILD_PLIST}${ATLAN_IOS_ICON_PLIST}</dict>
 </plist>

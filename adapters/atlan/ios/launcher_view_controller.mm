@@ -4,8 +4,10 @@
 #import "launcher_settings.h"
 #import "launcher_style.h"
 #import "launcher_text.h"
+#import "launcher_update.h"
 #import "launcher_verified.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include "adapters/atlan/app_update.hpp"
 #include "adapters/atlan/data_status.hpp"
 #include "shell/coordinate.hpp"
 #include <cmath>
@@ -61,6 +63,37 @@ NSString* statusTitle(const AtlanDataStatus& status) {
     return text::ready;
 }
 
+// The day a release was published, in the device's time zone.
+NSString* releaseDay(const atlan::shell::AppRelease& release) {
+    NSDateFormatter* formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = @"yyyy.MM.dd";
+    return [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:static_cast<NSTimeInterval>(release.time)]];
+}
+
+// A release's notes (atlan::shell::display_notes) as body text; the lines of a bullet line up after the bullet.
+UILabel* notesLabel(const std::string& notes) {
+    const auto& m = LauncherMetrics::current();
+    UIFont* font = LauncherFont(m.body, UIFontWeightRegular);
+    NSString* bullet = @"• ";
+    const CGFloat indent = std::ceil([bullet sizeWithAttributes:@{NSFontAttributeName: font}].width);
+    NSMutableAttributedString* text = [NSMutableAttributedString new];
+    NSArray<NSString*>* lines = [ns(notes) componentsSeparatedByString:@"\n"];
+    for (NSUInteger index = 0; index < lines.count; ++index) {
+        NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
+        style.lineSpacing = 3;
+        style.paragraphSpacing = 6;
+        style.lineBreakStrategy = NSLineBreakStrategyHangulWordPriority;
+        if ([lines[index] hasPrefix:bullet]) style.headIndent = indent;
+        NSString* line = index + 1 < lines.count ? [lines[index] stringByAppendingString:@"\n"] : lines[index];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:line attributes:@{
+            NSFontAttributeName: font, NSParagraphStyleAttributeName: style}]];
+    }
+    UILabel* label = LKLabel(@"", m.body, UIFontWeightRegular, LauncherColor.ink);
+    label.attributedText = text;
+    return label;
+}
+
 std::string fingerprint(const AtlanDataStatus& s) {
     std::string out = std::to_string(s.found) + std::to_string(s.package);
     for (const auto& folder : s.folders) out += std::to_string(folder.present);
@@ -69,6 +102,74 @@ std::string fingerprint(const AtlanDataStatus& s) {
     return out;
 }
 }
+
+// The settings row of the app's update check: the state under the title and a button that checks, or opens the
+// notice when a newer release is known. It follows the check by itself, so the pane is not rebuilt (and does not
+// jump back to its top) while a check runs.
+@interface LauncherUpdateRow : UIView
+- (instancetype)initWithHeight:(CGFloat)height view:(void (^)(void))view;
+@end
+
+@implementation LauncherUpdateRow {
+    UILabel* _detail;
+    UIButton* _button;
+    void (^_show)(void);
+}
+
+- (instancetype)initWithHeight:(CGFloat)height view:(void (^)(void))view {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        const auto& m = LauncherMetrics::current();
+        _show = [view copy];
+        _detail = LKLabel(@"", m.caption, UIFontWeightRegular, LauncherColor.muted);
+        __weak LauncherUpdateRow* weakSelf = self;
+        _button = LKButton(text::update_check, nil, LKButtonRaised, m.iconButton, ^{ [weakSelf tapped]; });
+        [_button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        UIStackView* left = LKColumn(@[LKLabel(text::update_row, m.value, UIFontWeightRegular, LauncherColor.ink), _detail], 0);
+        [left setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        UIStackView* row = LKRow(@[left, LKSpacer(), _button], 12);
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[
+            [row.topAnchor constraintEqualToAnchor:self.topAnchor], [row.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [row.leadingAnchor constraintEqualToAnchor:self.leadingAnchor], [row.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [row.heightAnchor constraintGreaterThanOrEqualToConstant:height],
+        ]];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:AppUpdateDidChange object:nil];
+        [self refresh];
+    }
+    return self;
+}
+
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+
+- (void)tapped {
+    AppUpdateStore* store = AppUpdateStore.shared;
+    if (store.check == AppUpdateCheckAvailable && store.release) _show();
+    else [store checkNow];
+}
+
+- (void)refresh {
+    AppUpdateStore* store = AppUpdateStore.shared;
+    const atlan::shell::AppRelease* release = store.release;
+    const BOOL available = store.check == AppUpdateCheckAvailable && release;
+    switch (store.check) {
+    case AppUpdateCheckRunning: _detail.text = text::update_checking; break;
+    case AppUpdateCheckCurrent: _detail.text = text::update_latest; break;
+    case AppUpdateCheckNoInfo: _detail.text = text::update_no_info; break;
+    case AppUpdateCheckFailed: _detail.text = text::update_failed; break;
+    default:
+        _detail.text = available ? [NSString stringWithFormat:text::update_available, ns(release->version_name)]
+                                 : [NSString stringWithFormat:text::update_installed, store.installedLabel];
+        break;
+    }
+    UIButtonConfiguration* config = _button.configuration;
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:available ? text::update_view : text::update_check attributes:@{
+        NSFontAttributeName: LauncherFont(LauncherMetrics::current().value, UIFontWeightMedium)}];
+    _button.configuration = config;
+    _button.enabled = store.check != AppUpdateCheckRunning;
+}
+@end
 
 @interface LauncherViewController () <UIDocumentPickerDelegate>
 @end
@@ -89,6 +190,7 @@ std::string fingerprint(const AtlanDataStatus& s) {
     NSTimer* _timer;
     dispatch_queue_t _queue;
     BOOL _shownPortrait;  // the orientation the current screen was built for
+    BOOL _updateShown;    // the current screen is the update notice
     UIView* _introButtons;  // upright: the intro's buttons, placed at the bottom by intro:content:
     NSLayoutConstraint* _top;  // iPhone: space above the content
     NSLayoutConstraint* _boxWidth;   // iPad: the centred box, sized per orientation
@@ -206,13 +308,17 @@ std::string fingerprint(const AtlanDataStatus& s) {
                                                name:LauncherSettingsDidChange object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(listChanged)
                                                name:VerifiedListDidChange object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateChanged)
+                                               name:AppUpdateDidChange object:nil];
     (void)VerifiedListStore.shared;  // fetches the list when first used
+    (void)AppUpdateStore.shared;     // checks for a newer build of this app when first used
     [self render];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self check];
+    [self updateChanged];  // a notice put off a day ago is due again
     __weak LauncherViewController* weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:4 repeats:YES block:^(NSTimer*) { [weakSelf check]; }];
 }
@@ -266,6 +372,13 @@ std::string fingerprint(const AtlanDataStatus& s) {
     if (_known) [self render];
 }
 
+// The update notice takes the place of the first-run and start screens when a newer release is offered (or no
+// longer is). Settings stay as they are: their update row follows the check itself.
+- (void)updateChanged {
+    if (!_known || _shown == Screen::settings || _stopped) return;
+    if (AppUpdateStore.shared.offered != _updateShown) [self render];
+}
+
 - (void)pickFolder {
     UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder]];
     picker.delegate = self;
@@ -296,8 +409,13 @@ std::string fingerprint(const AtlanDataStatus& s) {
 
 - (UIView*)buildScreen {
     LauncherSettings* settings = LauncherSettings.shared;
+    _updateShown = NO;
     if (_shown == Screen::settings) return [self settingsScreen];
     if (_stopped) return [self startScreen];
+    if (AppUpdateStore.shared.offered) {
+        _updateShown = YES;
+        return [self updateScreen];
+    }
     if (!_running && settings.needsFolderChoice) return [self chooseScreen];
     if (!_running && !settings.setupDone && !_status.ready()) return [self welcomeScreen];
     if (!_running && _status.ready() && !settings.autoStartAsked) return [self autoStartScreen];
@@ -327,9 +445,16 @@ std::string fingerprint(const AtlanDataStatus& s) {
 
 // Left column of the first-run screens: name and settings at the top, the question and its buttons at the bottom.
 - (UIView*)introColumn:(UIView*)block buttons:(NSArray<UIButton*>*)buttons {
+    return [self introColumn:block buttons:buttons gear:YES];
+}
+
+- (UIView*)introColumn:(UIView*)block buttons:(NSArray<UIButton*>*)buttons gear:(BOOL)withGear {
     __weak LauncherViewController* weakSelf = self;
-    UIButton* gear = LKIconButton(@"slider.horizontal.3", text::settings, ^{ [weakSelf openSettings:Tab::general]; });
-    UIStackView* top = LKRow(@[[self nameLine], LKSpacer(), gear], 8);
+    UIStackView* top = LKRow(@[[self nameLine], LKSpacer()], 8);
+    if (withGear)
+        [top addArrangedSubview:LKIconButton(@"slider.horizontal.3", text::settings, ^{ [weakSelf openSettings:Tab::general]; })];
+    else
+        [top.heightAnchor constraintGreaterThanOrEqualToConstant:LauncherMetrics::current().iconButton].active = YES;
     for (UIButton* button in buttons) [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [buttons.firstObject setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView* row = LKRow(buttons, 8);
@@ -439,6 +564,66 @@ std::string fingerprint(const AtlanDataStatus& s) {
                                             radius:m.cardRadius];
     UIView* right = LKColumn(@[notes, data], m.gap);
     return [self intro:left content:right];
+}
+
+// A newer build of this app: what it is and what changed, with the install button. Inside LiveContainer the button
+// hands the release to LiveContainer; elsewhere it opens the IPA's address in the browser.
+- (UIView*)updateScreen {
+    const auto& m = LauncherMetrics::current();
+    __weak LauncherViewController* weakSelf = self;
+    AppUpdateStore* store = AppUpdateStore.shared;
+    const atlan::shell::AppRelease release = *store.release;
+    NSString* day = releaseDay(release);
+    NSString* size = ns(atlan::shell::display_size(release.bytes));
+    const BOOL inside = store.insideLiveContainer;
+    const std::string notes = atlan::shell::display_notes(release.notes);
+    NSMutableArray<NSString*>* facts = [NSMutableArray arrayWithObject:ns(release.version_name)];
+    if (!notes.empty()) {
+        // With notes the card is theirs, so the date and size go under the title.
+        [facts addObject:day];
+        if (release.bytes) [facts addObject:size];
+    }
+    UIView* left = [self introColumn:[self titleBlock:text::update_title body:[facts componentsJoinedByString:@" · "]] buttons:@[
+        LKButton(inside ? text::update_install : text::update_download, inside ? @"arrow.down.circle" : @"safari", LKButtonPrimary,
+                 m.button, ^{ [AppUpdateStore.shared install]; }),
+        LKButton(text::update_later, nil, LKButtonSecondary, m.button, ^{ [weakSelf postponeUpdate]; }),
+    ] gear:NO];
+    UIView* content;
+    UIEdgeInsets padding = UIEdgeInsetsMake(m.cardPadding, m.cardPadding, m.cardPadding, m.cardPadding);
+    if (!notes.empty()) {
+        UIScrollView* scroll = LKScroll(notesLabel(notes));
+        scroll.showsVerticalScrollIndicator = YES;
+        [scroll setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
+        // As tall as the notes where there is room (upright), else what the screen leaves; the rest scrolls.
+        NSLayoutConstraint* natural = [scroll.heightAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.heightAnchor];
+        natural.priority = 200;
+        natural.active = YES;
+        content = LKColumn(@[LKLabel(text::update_changes, m.caption, UIFontWeightRegular, LauncherColor.muted), scroll], 8);
+    } else {
+        content = LKColumn(@[
+            LKListRow(text::update_current, nil, LKValue(store.installedLabel), m.row, NO, LauncherColor.ink2),
+            LKListRow(text::update_new, nil, LKValue(ns(release.version_name)), m.row, YES, LauncherColor.ink2),
+            LKListRow(text::update_published, nil, LKValue(day), m.row, YES, LauncherColor.ink2),
+            LKListRow(text::update_size, nil, LKValue(size), m.row, YES, LauncherColor.ink2),
+            LKSpacer(),
+        ], 0);
+        padding.top = padding.bottom = 4;
+    }
+    LKCard* card = [[LKCard alloc] initWithContent:content padding:padding radius:m.cardRadius];
+    return [self intro:left content:card];
+}
+
+- (void)postponeUpdate {
+    [AppUpdateStore.shared postpone];  // the notice goes (updateChanged)
+    id<LauncherDelegate> delegate = _delegate;
+    if ([delegate respondsToSelector:@selector(launcherDidPostponeUpdate:)]) [delegate launcherDidPostponeUpdate:self];
+}
+
+// From the settings: the notice again, although it was put off.
+- (void)showUpdate {
+    _shown = Screen::start;
+    [AppUpdateStore.shared offerAgain];
+    [self render];
 }
 
 - (void)answerAutoStart:(BOOL)on {
@@ -701,7 +886,7 @@ std::string fingerprint(const AtlanDataStatus& s) {
             LKSwitchRow(text::notch_map, text::notch_map_detail, settings.notchMap, 60,
                         ^(BOOL on) { LauncherSettings.shared.notchMap = on; }),
         ]];
-    return LKScroll(LKColumn(@[
+    NSMutableArray<UIView*>* sections = [NSMutableArray arrayWithArray:@[
         [self sectionCaption:text::section_start top:0],
         LKGroup(@[LKSwitchRow(text::auto_start, text::auto_start_detail, settings.autoStart, 72,
                               ^(BOOL on) { LauncherSettings.shared.autoStart = on; })]),
@@ -720,7 +905,13 @@ std::string fingerprint(const AtlanDataStatus& s) {
             LKSwitchRow(text::efficient_cores, text::efficient_cores_detail, settings.efficientCores, 60,
                         ^(BOOL on) { LauncherSettings.shared.efficientCores = on; }),
         ]),
-    ], 0));
+    ]];
+    if (AppUpdateStore.shared.enabled) {  // only a build that was given an update address
+        __weak LauncherViewController* weakSelf = self;
+        [sections addObject:[self sectionCaption:text::section_update top:12]];
+        [sections addObject:LKGroup(@[[[LauncherUpdateRow alloc] initWithHeight:60 view:^{ [weakSelf showUpdate]; }]])];
+    }
+    return LKScroll(LKColumn(sections, 0));
 }
 
 - (UIView*)mapPane {

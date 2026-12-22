@@ -35,6 +35,7 @@ jobs:
           -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
           -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
           -DATLAN_BUILD_IOS=ON -DBUILD_TESTING=OFF
+          -DATLAN_BUILD_COMMIT=${{ github.sha }}
       # Only the Release app goes into the IPA; the Debug configuration compiled the same sources a second time.
       - run: cmake --build build-ios --config Release -- CODE_SIGNING_ALLOWED=NO
       - name: Package unsigned IPA

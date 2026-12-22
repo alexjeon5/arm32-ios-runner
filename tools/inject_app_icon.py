@@ -6,10 +6,12 @@ The public build ships no icon; the icon stays outside this repository and is ad
 to the CI-built IPA locally. The icon goes in as loose PNG files listed under
 CFBundleIcons / CFBundleIcons~ipad in the app's Info.plist (no asset catalog needed).
 
-usage: inject_app_icon.py IN.ipa ICON [--file FILE]... [-o OUT.ipa]
+usage: inject_app_icon.py IN.ipa ICON [--file FILE]... [--plist KEY=VALUE]... [-o OUT.ipa]
 
 --file adds a file to the app under its own name (native.sig, input.cfg: the app uses the
-ones it carries before the ones in Documents). ICON may be "-" to add files only.
+ones it carries before the ones in Documents). --plist sets a text value in the app's
+Info.plist (AtlanUpdateBaseURL: the private address of the app's update check; the value
+is not printed). ICON may be "-" to add files or values only.
 
 ICON is either a folder holding the PNGs named in ICON_FILES, or one square PNG
 (at least 180x180, 1024x1024 is best) that is scaled to every size; scaling needs
@@ -63,7 +65,7 @@ def primary_icon(bases):
     return {"CFBundlePrimaryIcon": {"CFBundleIconFiles": bases, "UIPrerenderedIcon": False}}
 
 
-def inject(ipa_in, ipa_out, icons, files=()):
+def inject(ipa_in, ipa_out, icons, files=(), values=None):
     with zipfile.ZipFile(ipa_in) as zin:
         names = zin.namelist()
         plists = [n for n in names if n.startswith("Payload/") and n.count("/") == 2 and n.endswith(".app/Info.plist")]
@@ -78,6 +80,7 @@ def inject(ipa_in, ipa_out, icons, files=()):
             info["CFBundleIcons~ipad"] = primary_icon(PAD_BASES)
             info.pop("CFBundleIconFiles", None)
             info.pop("CFBundleIconFile", None)
+        info.update(values or {})
         added = dict(icons)
         for path in files:
             with open(path, "rb") as f:
@@ -100,16 +103,23 @@ def main():
     parser.add_argument("ipa")
     parser.add_argument("icon")
     parser.add_argument("--file", action="append", default=[], help="a file to add to the app; repeatable")
+    parser.add_argument("--plist", action="append", default=[], metavar="KEY=VALUE", help="a text value for Info.plist; repeatable")
     parser.add_argument("-o", "--output")
     args = parser.parse_args()
     out = args.output or os.path.splitext(args.ipa)[0] + "-icon.ipa"
     if os.path.abspath(out) == os.path.abspath(args.ipa):
         sys.exit("output must differ from the input IPA")
-    if args.icon == "-" and not args.file:
+    if args.icon == "-" and not args.file and not args.plist:
         sys.exit("nothing to add")
+    values = {}
+    for item in args.plist:
+        key, separator, value = item.partition("=")
+        if not key or not separator or not value:
+            sys.exit("--plist needs KEY=VALUE")  # the item is not shown: its value may be private
+        values[key] = value
     icons = {} if args.icon == "-" else load_icons(args.icon)
-    app_dir = inject(args.ipa, out, icons, args.file)
-    added = (["icon"] if icons else []) + [os.path.basename(f) for f in args.file]
+    app_dir = inject(args.ipa, out, icons, args.file, values)
+    added = (["icon"] if icons else []) + [os.path.basename(f) for f in args.file] + list(values)
     print(f"{out}: {', '.join(added)} added to {app_dir}")
 
 

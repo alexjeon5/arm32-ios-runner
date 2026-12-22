@@ -41,6 +41,17 @@ CI는 `Release-iphoneos` 앱을 `Payload/`로 압축한 서명 없는 IPA를 만
 
 번들 ID는 `com.hanggok.atlan`, 홈 화면 이름은 "Atlan"이다(`platform/ios/CMakeLists.txt`). 2026-11-26 전 빌드는 `org.example.atlan-runtime`이었다. 번들 ID가 바뀌면 다른 앱으로 설치되므로 Documents가 새로 비어 있다. ATLAN 폴더와 `native.sig`, `input.cfg`를 새 앱의 Documents(파일 앱의 나의 iPhone › Atlan)에 다시 넣는다.
 
+## 앱 업데이트 확인
+
+런처 자신의 새 빌드를 알리는 기능이다(내비게이션 앱의 업데이트와는 별개다). 로직은 `adapters/atlan/app_update.hpp`, 화면과 저장은 `adapters/atlan/ios/launcher_update.mm`.
+
+- 주소: Info.plist의 `AtlanUpdateBaseURL`. 비공개 값이라 이 저장소와 공개 CI에는 없고, 패키징할 때 넣는다(`tools/inject_app_icon.py … --plist AtlanUpdateBaseURL=값`, 로컬 빌드는 `-DATLAN_IOS_UPDATE_BASE_URL=값`). 값이 없거나 https 경로가 아니면 확인은 꺼지고 설정의 업데이트 줄도 나오지 않는다. 주소는 로그에 남기지 않는다.
+- 읽는 것: 그 주소 아래의 `latest.json` 하나(`version_name`, `commit`, `date`, `ipa`, `bytes`, `notes`; 모르는 키는 건너뛴다). `ipa`는 같은 폴더의 파일 이름만 받는다. 앱이 처음 뜰 때, 앞으로 올 때(5분에 한 번 이하), 설정에서 누를 때 읽고, 마지막으로 읽은 것은 Application Support에 둔다. 404는 정보 없음이다.
+- 새 버전 판단: `commit`이 이 빌드의 커밋(`AtlanBuildCommit`, CI가 `-DATLAN_BUILD_COMMIT`으로 넣음)과 다르고 `date`가 이 빌드를 만든 시각(`AtlanBuildDate`)보다 뒤일 때. 릴리스보다 나중에 만든 시험 빌드에는 알리지 않는다.
+- 안내: 런처 화면 전체에 버전·날짜·크기와 "바뀐 점"(`notes`)을 보인다. 내비게이션이 앞에 있는 동안에는 끼어들지 않고 런처로 돌아왔을 때 보인다. 자동 시작을 켠 경우 이전 실행에서 알게 된 새 버전이 있으면 시작 전에 안내를 먼저 보이고, "나중에"를 누르면 평소대로 시작한다. "나중에"를 누른 버전은 하루 동안 다시 띄우지 않는다. 설정 › 일반 › 업데이트에서 직접 확인하고 안내를 다시 열 수 있다.
+- 설치: LiveContainer 안(환경 변수 `LC_HOME_PATH`)에서는 `livecontainer://open-web-page?url=`에 설치 매니페스트(`atlan.plist?b=커밋`)를 가리키는 `itms-services` 링크를 base64로 실어 연다. 그 밖에서는 IPA 주소를 브라우저로 연다.
+- "바뀐 점"의 출처: 커밋 메시지 본문의 `바뀐 점:` 줄(한국어, 사용자가 느끼는 변화만). 비공개 패키징 저장소가 지난 패키징 뒤의 커밋에서 그 줄을 모아 릴리스 설명에 쓴다.
+
 ## 화면
 
 런처는 내비게이션을 시작하기 전까지 세로로도 돌아가고, 내비게이션이 시작되면 가로(`LandscapeLeft/Right`)로 고정된다. iPhone·iPad 모두 지원한다(`TARGETED_DEVICE_FAMILY` 1,2, 방향 고정을 위해 `UIRequiresFullScreen`). 렌더링 해상도의 기본값은 기기 실제 픽셀(points × `nativeScale`)이고, 발열 대비 내부 해상도 배율은 `engine/shell/render_config.hpp`의 `render_size`에서 0.25~1.0으로 줄일 수 있게 자리만 두었다(UI 옵션은 아직 없다). 그래픽 서비스(M4) 전까지 이 값은 쓰이지 않는다.

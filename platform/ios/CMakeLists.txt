@@ -8,6 +8,7 @@ set(ATLAN_LAUNCHER_SOURCES
   ../../adapters/atlan/ios/launcher_kit.mm
   ../../adapters/atlan/ios/launcher_settings.mm
   ../../adapters/atlan/ios/launcher_style.mm
+  ../../adapters/atlan/ios/launcher_update.mm
   ../../adapters/atlan/ios/launcher_verified.mm
   ../../adapters/atlan/ios/launcher_view_controller.mm
   ../../adapters/turbogps/ios/android_screen.mm
@@ -42,6 +43,20 @@ if(ATLAN_IOS_APP_FILES)
 ")
   endif()
   message(STATUS "iOS app files built in: ${ATLAN_APP_FILES} ${ATLAN_APP_ICONS}")
+endif()
+# What the app's update check (adapters/atlan/app_update.hpp) knows about this build: when it was made and, when
+# given (-DATLAN_BUILD_COMMIT=, as CI does), from which commit.
+# -DATLAN_IOS_UPDATE_BASE_URL= turns the check on. That address is private: it is given to a local build or put into
+# the packaged IPA (tools/inject_app_icon.py --plist), never written in this repository or set in its CI.
+set(ATLAN_BUILD_COMMIT "" CACHE STRING "Commit the app is built from")
+set(ATLAN_IOS_UPDATE_BASE_URL "" CACHE STRING "Private address of the app's update check; empty turns the check off")
+string(TIMESTAMP ATLAN_BUILD_DATE "%Y-%m-%dT%H:%M:%SZ" UTC)
+set(ATLAN_IOS_BUILD_PLIST "  <key>AtlanBuildDate</key><string>${ATLAN_BUILD_DATE}</string>\n")
+if(ATLAN_BUILD_COMMIT)
+  string(APPEND ATLAN_IOS_BUILD_PLIST "  <key>AtlanBuildCommit</key><string>${ATLAN_BUILD_COMMIT}</string>\n")
+endif()
+if(ATLAN_IOS_UPDATE_BASE_URL)
+  string(APPEND ATLAN_IOS_BUILD_PLIST "  <key>AtlanUpdateBaseURL</key><string>${ATLAN_IOS_UPDATE_BASE_URL}</string>\n")
 endif()
 add_executable(AtlanRuntime MACOSX_BUNDLE main.mm ${ATLAN_LAUNCHER_SOURCES} ${ATLAN_APP_FILES} ../apple/metal_gl_backend.mm ../apple/apple_network.mm)
 target_include_directories(AtlanRuntime PRIVATE ../apple)
