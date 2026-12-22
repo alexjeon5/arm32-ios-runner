@@ -46,3 +46,11 @@ if [ -n "$pad" ]; then
   shoot "$pad" pad-portrait-dark UIInterfaceOrientationPortrait dark "$with_notes"
 fi
 ls -la shots
+# The artifact store cannot be reached from the work session: the pictures also go into the log, small.
+for shot in shots/*.png; do
+  name=$(basename "$shot" .png)
+  sips -s format jpeg -s formatOptions 60 -Z 1500 "$shot" --out "/tmp/$name.jpg" >/dev/null
+  echo "SHOT-BEGIN $name"
+  base64 -i "/tmp/$name.jpg" | fold -w 120
+  echo "SHOT-END $name"
+done
