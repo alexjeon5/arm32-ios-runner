@@ -42,11 +42,11 @@
     self.alpha = highlighted ? 0.7 : 1;
 }
 // Rows inside a tappable card pass touches to it, except real controls such as buttons, switches and text fields
-// (including the inner views of a text field).
+// (including the inner views of a text field) and what sits in a scroll view, which has to scroll.
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
     UIView* hit = [super hitTest:point withEvent:event];
     for (UIView* view = hit; view && view != self; view = view.superview)
-        if ([view isKindOfClass:UIControl.class]) return hit;
+        if ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UIScrollView.class]) return hit;
     return hit ? self : nil;
 }
 @end

@@ -6,6 +6,7 @@
 #include "metal_gl_backend.hpp"
 #include "atlan/gl_margin.hpp"
 #import "adapters/atlan/ios/launcher_settings.h"
+#import "adapters/atlan/ios/launcher_update.h"
 #import "adapters/atlan/ios/launcher_view_controller.h"
 #import "adapters/adas/ios/lane_watch.h"
 #include "adapters/adas/lane_departure.hpp"
@@ -61,6 +62,7 @@
     BOOL _landscape;                           // locked to landscape: the navigation runs or is about to
     BOOL _startPending;                        // start the navigation once the screen has turned to landscape
     BOOL _stopped;                             // a run stopped by itself; the app has to be opened again
+    BOOL _autoStartHeld;                       // auto start waits behind the launcher's update notice
     LaneWatch* _laneWatch;                     // lane departure warning while the navigation runs (launcher setting)
     std::shared_ptr<atlan::shell::AtlanAdapter> _adapter;  // the running app's adapter (messages to and from it)
     TurboGPSViewController* _turboGPS;         // Turbo GPS while it lives (shown, or behind the navigation)
@@ -386,14 +388,23 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             ShellViewController* strongSelf = weakSelf;
             if (!strongSelf) return;
-            if (ready) [strongSelf startInLandscape];
-            else [strongSelf showLauncher];
+            // A newer build of the app known from an earlier run is shown first; "later" then starts as usual.
+            if (ready && !AppUpdateStore.shared.offered) { [strongSelf startInLandscape]; return; }
+            strongSelf->_autoStartHeld = ready;
+            [strongSelf showLauncher];
         });
     });
 }
 
+- (void)launcherDidPostponeUpdate:(LauncherViewController*)launcher {
+    if (!_autoStartHeld) return;
+    _autoStartHeld = NO;
+    if (!self.running && !_stopped) [self launcherWantsNavigation:launcher];
+}
+
 - (void)launcherWantsNavigation:(LauncherViewController*)launcher {
     (void)launcher;
+    _autoStartHeld = NO;
     if (self.running) {
         // Back to the map after Turbo GPS sent the navigation behind it: the unit's home screen asks it forward.
         if (_atlanHidden && _adapter) _adapter->send_message(0x3e8, 0);  // REC_SCREEN_SIZE full

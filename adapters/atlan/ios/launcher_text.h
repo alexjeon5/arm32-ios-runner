@@ -60,6 +60,17 @@ static NSString* const package_missing = @"앱 패키지 없음";
 static NSString* const blocked_body = @"ATLAN 폴더를 찾을 수 없습니다. 지도 파일이 있는 폴더를 선택해 주세요.";
 static NSString* const pick_map_folder = @"지도 폴더 선택";
 
+// App update
+static NSString* const update_title = @"새 버전이\n있습니다";
+static NSString* const update_install = @"설치";
+static NSString* const update_download = @"Safari에서 받기";
+static NSString* const update_later = @"나중에";
+static NSString* const update_changes = @"바뀐 점";
+static NSString* const update_current = @"현재 버전";
+static NSString* const update_new = @"새 버전";
+static NSString* const update_published = @"배포";
+static NSString* const update_size = @"크기";
+
 // Turbo GPS
 static NSString* const turbo_gps = @"Turbo GPS";
 
@@ -95,6 +106,16 @@ static NSString* const lane_warning = @"차선 이탈 경고";
 static NSString* const lane_warning_detail = @"뒷면 카메라 · 60km/h 이상";
 static NSString* const duck = @"안내 음성 때 다른 앱 소리 줄이기";
 static NSString* const duck_detail = @"음악은 그대로 재생되고 안내가 나올 때만 작아집니다";
+static NSString* const section_update = @"업데이트";
+static NSString* const update_row = @"앱 업데이트";
+static NSString* const update_check = @"확인";
+static NSString* const update_view = @"보기";
+static NSString* const update_installed = @"현재 %@";
+static NSString* const update_checking = @"확인 중";
+static NSString* const update_latest = @"최신 버전입니다";
+static NSString* const update_available = @"새 버전 %@";
+static NSString* const update_no_info = @"업데이트 정보가 없습니다";
+static NSString* const update_failed = @"확인하지 못했습니다";
 
 // Map data
 static NSString* const location = @"위치";

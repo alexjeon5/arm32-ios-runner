@@ -3,6 +3,7 @@
 // method table of a synthetic classes.dex, and the launcher's view of a synthetic data folder.
 #include "adapters/atlan/app_package.hpp"
 #include "adapters/atlan/data_status.hpp"
+#include "adapters/atlan/app_update.hpp"
 #include "adapters/atlan/verified_versions.hpp"
 #include "shell/dex.hpp"
 #include "shell/json.hpp"
@@ -438,6 +439,78 @@ void verified_lists() {
     if (!repository) throw std::runtime_error("adapters/atlan/verified_versions.json: " + why);
     check(!repository->builds.empty(), "the published list names at least one build");
 }
+void app_updates() {
+    using namespace atlan::shell;
+    std::string why;
+    const std::string document = R"({"version_name": "0.1.0-abc1234", "commit": "abc1234", "build_version": "1",
+        "date": "2026-12-18T13:52:27Z", "ipa": "app-abc1234-901328749.ipa", "bytes": 1287685, "notes": "- one\n- two", "later": [1]})";
+    const auto release = parse_app_release(document, why);
+    check(release && release->version_name == "0.1.0-abc1234" && release->commit == "abc1234" && release->ipa == "app-abc1234-901328749.ipa" &&
+              release->bytes == 1287685 && release->notes == "- one\n- two" && release->time == 1797601947,
+          "a release document, unknown keys skipped");
+    const auto bare = parse_app_release(R"({"commit": "0123456789abcdef0123456789abcdef01234567", "date": "2026-12-18T13:52:27Z", "ipa": "a.ipa"})", why);
+    check(bare && bare->version_name == "0123456" && bare->bytes == 0 && bare->notes.empty(), "only commit, date and ipa are needed");
+    const auto rejects = [&](const std::string& doc, const char* message) {
+        why.clear();
+        check(!parse_app_release(doc, why) && !why.empty(), message);
+    };
+    const auto with = [](const std::string& commit, const std::string& date, const std::string& ipa) {
+        return R"({"commit": ")" + commit + R"(", "date": ")" + date + R"(", "ipa": ")" + ipa + R"("})";
+    };
+    rejects("[]", "a document that is no object");
+    rejects(with("abc123", "2026-12-18T13:52:27Z", "a.ipa"), "a short commit");
+    rejects(with("ABC1234", "2026-12-18T13:52:27Z", "a.ipa"), "an upper-case commit");
+    rejects(with("abc1234", "2026-12-18", "a.ipa"), "a date without a time");
+    rejects(with("abc1234", "2026-12-18T13:52:27", "a.ipa"), "a time without a zone");
+    rejects(with("abc1234", "2026-12-18T13:52:27Z", "https://example.invalid/a.ipa"), "an ipa that is an address");
+    rejects(with("abc1234", "2026-12-18T13:52:27Z", "../a.ipa"), "an ipa outside the folder");
+    rejects(with("abc1234", "2026-12-18T13:52:27Z", "a.ipa?x=1"), "an ipa with a query");
+    rejects(with("abc1234", "2026-12-18T13:52:27Z", "a.zip"), "a file that is no ipa");
+    rejects(R"({"commit": "abc1234", "date": "2026-12-18T13:52:27Z"})", "a release without an ipa");
+
+    check(parse_iso_time("1970-01-01T00:00:00Z") == 0 && parse_iso_time("2000-03-01T00:00:00Z") == 951868800 &&
+              parse_iso_time("2026-12-18T13:52:27.250Z") == 1797601947 && parse_iso_time("2026-12-18T22:52:27+09:00") == 1797601947 &&
+              parse_iso_time("2026-12-18T08:52:27-05:00") == 1797601947,
+          "ISO 8601 times with a zone");
+    check(!parse_iso_time("") && !parse_iso_time("2026-13-01T00:00:00Z") && !parse_iso_time("2026-12-18T13:52:27+0900") &&
+              !parse_iso_time("2026-12-18T13:52:27.Z") && !parse_iso_time("2026-12-18T13:52:27Zx"),
+          "malformed times");
+
+    // Newer: another commit, published after this build was made.
+    check(is_newer_release(*release, {"def5678", "2026-12-17T10:00:00Z"}), "another commit, published later");
+    check(!is_newer_release(*release, {"abc1234", "2026-12-17T10:00:00Z"}), "the same commit");
+    check(!is_newer_release(*release, {"abc1234ffffffffffffffffffffffffffffffffff", "2026-12-17T10:00:00Z"}), "the same commit, written in full");
+    check(!is_newer_release(*release, {"def5678", "2026-12-19T10:00:00Z"}), "a build made after the release");
+    check(!is_newer_release(*release, {"def5678", ""}) && !is_newer_release(*release, {"def5678", "yesterday"}), "a build without a time");
+    check(is_newer_release(*release, {"", "2026-12-17T10:00:00Z"}), "a build without a commit goes by the time");
+
+    check(update_base("https://example.invalid/u/key") == "https://example.invalid/u/key/" &&
+              update_base(" https://example.invalid/u/key/\n") == "https://example.invalid/u/key/",
+          "the address gets a trailing slash");
+    check(update_base("").empty() && update_base("http://example.invalid/u/").empty() && update_base("https://").empty() &&
+              update_base("https://example.invalid/u/?k=1").empty() && update_base("https://user@example.invalid/").empty() &&
+              update_base("example.invalid/u/").empty(),
+          "no address, or one that is no plain https path, turns the check off");
+    const std::string base = update_base("https://example.invalid/u/key");
+    check(release_document_url(base) == "https://example.invalid/u/key/latest.json" &&
+              release_ipa_url(base, *release) == "https://example.invalid/u/key/app-abc1234-901328749.ipa" &&
+              release_manifest_url(base, *release) == "https://example.invalid/u/key/atlan.plist?b=abc1234",
+          "the addresses beside the document");
+    // base64("itms-services://?action=download-manifest&url=https%3A%2F%2Fexample.invalid%2Fm.plist%3Fb%3Dabc1234")
+    check(livecontainer_install_url("https://example.invalid/m.plist?b=abc1234") ==
+              "livecontainer://open-web-page?url=aXRtcy1zZXJ2aWNlczovLz9hY3Rpb249ZG93bmxvYWQtbWFuaWZlc3QmdXJsPWh0dHBzJTNBJTJGJTJGZXhhbXBsZS5pbnZhbGlkJTJGbS5wbGlzdCUzRmIlM0RhYmMxMjM0",
+          "the LiveContainer install link");
+    check(livecontainer_install_url("https://example.invalid/a").find_first_of("+/=", std::string("livecontainer://open-web-page?url=").size()) == std::string::npos,
+          "base64 marks are escaped in the link");
+
+    check(display_notes("- one\n* two\n\n\n### Head\nplain **bold** `code`  \n  - nested\n") ==
+              "\xE2\x80\xA2 one\n\xE2\x80\xA2 two\n\nHead\nplain bold code\n\xE2\x80\xA2 nested",
+          "notes as shown");
+    check(display_notes("").empty() && display_notes("\n\n").empty(), "empty notes");
+    check(display_size(0).empty() && display_size(1287685) == "1.2MB" && display_size(500 * 1024) == "500KB" &&
+              display_size(250ull * 1024 * 1024) == "250MB" && display_size(10) == "1KB",
+          "sizes as shown");
+}
 }
 
 int main() {
@@ -453,6 +526,7 @@ int main() {
         digests();
         json();
         verified_lists();
+        app_updates();
         fs::remove_all(scratch);
         std::cout << "package tests passed: " << checks << " checks\n";
     } catch (const std::exception& error) {
