@@ -31,7 +31,7 @@ shoot() {  # device name orientation appearance document
   sleep 10
   xcrun simctl io "$device" screenshot "shots/$name.png"
   xcrun simctl spawn "$device" log show --last 2m --style compact --predicate 'process == "AtlanRuntime"' 2>/dev/null \
-    | grep -i -A25 "simultaneously\|ambiguous\|UIViewAlertForUnsatisfiableConstraints" | head -80 || true
+    | grep -i -A25 "simultaneously\|ambiguous\|UIViewAlertForUnsatisfiableConstraints\|WIDTHDEBUG" | tail -60 || true
   xcrun simctl terminate "$device" "$bundle" || true
 }
 for device in "$phone" "$pad"; do
@@ -39,12 +39,13 @@ for device in "$phone" "$pad"; do
   xcrun simctl boot "$device" || true
   xcrun simctl bootstatus "$device" -b
 done
-shoot "$phone" phone-landscape-light UIInterfaceOrientationLandscapeRight light "$with_notes"
-shoot "$phone" phone-landscape-dark UIInterfaceOrientationLandscapeRight dark "$with_notes"
-shoot "$phone" phone-landscape-nonotes UIInterfaceOrientationLandscapeRight light "$no_notes"
+# shoot "$phone" phone-landscape-light UIInterfaceOrientationLandscapeRight light "$with_notes"
+# shoot "$phone" phone-landscape-dark UIInterfaceOrientationLandscapeRight dark "$with_notes"
+# shoot "$phone" phone-landscape-nonotes UIInterfaceOrientationLandscapeRight light "$no_notes"
 shoot "$phone" phone-portrait-light UIInterfaceOrientationPortrait light "$with_notes"
+shoot "$phone" phone-portrait-welcome UIInterfaceOrientationPortrait light '{}'
 if [ -n "$pad" ]; then
-  shoot "$pad" pad-landscape-light UIInterfaceOrientationLandscapeRight light "$with_notes"
+  # shoot "$pad" pad-landscape-light UIInterfaceOrientationLandscapeRight light "$with_notes"
   shoot "$pad" pad-portrait-dark UIInterfaceOrientationPortrait dark "$with_notes"
 fi
 ls -la shots
