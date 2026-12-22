@@ -30,6 +30,8 @@ shoot() {  # device name orientation appearance document
   xcrun simctl launch "$device" "$bundle"
   sleep 10
   xcrun simctl io "$device" screenshot "shots/$name.png"
+  xcrun simctl spawn "$device" log show --last 2m --style compact --predicate 'process == "AtlanRuntime"' 2>/dev/null \
+    | grep -i -A25 "simultaneously\|ambiguous\|UIViewAlertForUnsatisfiableConstraints" | head -80 || true
   xcrun simctl terminate "$device" "$bundle" || true
 }
 for device in "$phone" "$pad"; do

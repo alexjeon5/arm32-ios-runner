@@ -71,8 +71,9 @@ NSString* releaseDay(const atlan::shell::AppRelease& release) {
     return [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:static_cast<NSTimeInterval>(release.time)]];
 }
 
-// A release's notes (atlan::shell::display_notes) as body text; the lines of a bullet line up after the bullet.
-UILabel* notesLabel(const std::string& notes) {
+// A release's notes (atlan::shell::display_notes) as body text that scrolls in whatever room it is given (it has no
+// size of its own); the lines of a bullet line up after the bullet.
+UITextView* notesView(const std::string& notes) {
     const auto& m = LauncherMetrics::current();
     UIFont* font = LauncherFont(m.body, UIFontWeightRegular);
     NSString* bullet = @"• ";
@@ -89,9 +90,17 @@ UILabel* notesLabel(const std::string& notes) {
         [text appendAttributedString:[[NSAttributedString alloc] initWithString:line attributes:@{
             NSFontAttributeName: font, NSParagraphStyleAttributeName: style}]];
     }
-    UILabel* label = LKLabel(@"", m.body, UIFontWeightRegular, LauncherColor.ink);
-    label.attributedText = text;
-    return label;
+    [text addAttribute:NSForegroundColorAttributeName value:LauncherColor.ink range:NSMakeRange(0, text.length)];
+    UITextView* view = [UITextView new];
+    view.attributedText = text;
+    view.editable = NO;
+    view.selectable = NO;
+    view.backgroundColor = UIColor.clearColor;
+    view.textContainerInset = UIEdgeInsetsZero;
+    view.textContainer.lineFragmentPadding = 0;
+    view.showsHorizontalScrollIndicator = NO;
+    view.alwaysBounceVertical = NO;
+    return view;
 }
 
 std::string fingerprint(const AtlanDataStatus& s) {
@@ -591,14 +600,8 @@ std::string fingerprint(const AtlanDataStatus& s) {
     UIView* content;
     UIEdgeInsets padding = UIEdgeInsetsMake(m.cardPadding, m.cardPadding, m.cardPadding, m.cardPadding);
     if (!notes.empty()) {
-        UIScrollView* scroll = LKScroll(notesLabel(notes));
-        scroll.showsVerticalScrollIndicator = YES;
-        [scroll setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
-        // As tall as the notes where there is room (upright), else what the screen leaves; the rest scrolls.
-        NSLayoutConstraint* natural = [scroll.heightAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.heightAnchor];
-        natural.priority = 200;
-        natural.active = YES;
-        content = LKColumn(@[LKLabel(text::update_changes, m.caption, UIFontWeightRegular, LauncherColor.muted), scroll], 8);
+        // The notes take the card's height; longer ones scroll.
+        content = LKColumn(@[LKLabel(text::update_changes, m.caption, UIFontWeightRegular, LauncherColor.muted), notesView(notes)], 8);
     } else {
         content = LKColumn(@[
             LKListRow(text::update_current, nil, LKValue(store.installedLabel), m.row, NO, LauncherColor.ink2),
@@ -610,7 +613,14 @@ std::string fingerprint(const AtlanDataStatus& s) {
         padding.top = padding.bottom = 4;
     }
     LKCard* card = [[LKCard alloc] initWithContent:content padding:padding radius:m.cardRadius];
-    return [self intro:left content:card];
+    if (!self.portrait) return [self intro:left content:card];
+    // Upright the card takes the height between the title and the buttons.
+    [card setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
+    [card setContentCompressionResistancePriority:1 forAxis:UILayoutConstraintAxisVertical];
+    UIStackView* column = LKColumn(@[left, card, _introButtons ?: [UIView new]], 20);
+    [column setCustomSpacing:16 afterView:card];
+    _introButtons = nil;
+    return column;
 }
 
 - (void)postponeUpdate {
