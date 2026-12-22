@@ -253,6 +253,17 @@ std::string fingerprint(const AtlanDataStatus& s) {
         }
     }
     _top.constant = portrait ? 0 : 16;  // upright the status bar's safe area already leaves room
+    // TEMP layout debug (work branch only)
+    NSLog(@"WIDTHDEBUG view %@ safe %@ frame %@", NSStringFromCGRect(self.view.bounds),
+          NSStringFromUIEdgeInsets(self.view.safeAreaInsets), NSStringFromCGRect(_frame.frame));
+    for (NSLayoutConstraint* c in [_frame constraintsAffectingLayoutForAxis:UILayoutConstraintAxisHorizontal])
+        NSLog(@"WIDTHDEBUG frame %@", c);
+    for (UIView* v = _screen; v; v = ((UIStackView*)v).arrangedSubviews.firstObject) {
+        NSLog(@"WIDTHDEBUG view %@ %@", NSStringFromClass(v.class), NSStringFromCGRect(v.frame));
+        for (NSLayoutConstraint* c in [v constraintsAffectingLayoutForAxis:UILayoutConstraintAxisHorizontal])
+            if (c.priority > 250) NSLog(@"WIDTHDEBUG   %@", c);
+        if (![v isKindOfClass:UIStackView.class]) break;
+    }
     if (portrait != _shownPortrait) [self render];
 }
 
